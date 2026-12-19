@@ -216,7 +216,7 @@ export function TaskBoard({
           </Link>
         </div>
       ) : (
-        <DndContext sensors={sensors} collisionDetection={dropTarget} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setActiveId(null)}>
+        <DndContext id="task-board" sensors={sensors} collisionDetection={dropTarget} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setActiveId(null)}>
           {/* The board scrolls inside its own box so the column header can stay pinned. */}
           <div className="mx-4 mb-6 max-h-[calc(100svh-8.5rem)] overflow-auto rounded-2xl border border-line [scrollbar-width:none] sm:mx-6 [&::-webkit-scrollbar]:hidden">
             <div
