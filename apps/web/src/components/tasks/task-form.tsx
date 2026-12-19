@@ -90,7 +90,7 @@ export function TaskForm({
   const picks = mounted ? quickPicks() : [];
 
   return (
-    <form key={formKey} action={action} className="space-y-4" noValidate>
+    <form key={formKey} action={action} className="space-y-3.5" noValidate>
       {initial ? <input type="hidden" name="id" value={initial.id} /> : null}
       <input type="hidden" name="deadline" value={deadlineIso} />
 
@@ -139,7 +139,7 @@ export function TaskForm({
         </span>
         <textarea
           name="checklist"
-          rows={4}
+          rows={3}
           defaultValue={initial?.checklist.join("\n")}
           placeholder={"Wireframe\nDesign\nBuild\nTest on mobile"}
           aria-invalid={errors.checklist ? true : undefined}

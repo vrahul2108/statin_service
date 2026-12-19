@@ -20,6 +20,7 @@ import type { BoardStatus, TaskRecord, TeamMemberRecord } from "@statin/types";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useOptimistic, useRef, useState, useTransition, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { moveTask, toggleChecklistItem } from "@/app/tasks/actions";
 import { Avatar } from "@/components/tasks/avatar";
 import { DeadlineBadge, LocalTime } from "@/components/tasks/local-time";
@@ -309,10 +310,10 @@ export function TaskBoard({
           onClick={(event) => {
             if (event.target === dialogRef.current) closeDialog();
           }}
-          className="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-3xl border border-line bg-white p-0 shadow-2xl backdrop:bg-ink/40 backdrop:backdrop-blur-sm"
+          className="m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-3xl border border-line bg-white p-0 shadow-2xl [scrollbar-width:none] backdrop:bg-ink/40 backdrop:backdrop-blur-sm [&::-webkit-scrollbar]:hidden"
         >
-          <div className="p-6 sm:p-7">
-            <div className="mb-5 flex items-center justify-between">
+          <div className="p-5 sm:p-6">
+            <div className="mb-4 flex items-center justify-between">
               <h2 className="text-lg font-medium">New task</h2>
               <button type="button" onClick={closeDialog} aria-label="Close" className="rounded-full p-1.5 text-mist hover:bg-paper hover:text-ink">
                 <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
@@ -487,39 +488,125 @@ function CardBody({
   );
 }
 
-/** Touch-friendly alternative to dragging. */
+const MENU_WIDTH = 176;
+const MENU_HEIGHT = 230;
+
+/**
+ * Touch-friendly alternative to dragging. The menu is rendered into <body> so
+ * the board's scroll area can't clip it, and opens upward near the bottom.
+ */
 function MoveMenu({ task, onMove }: { task: TaskRecord; onMove: (status: BoardStatus) => void }) {
   const current = boardColumn(task.status);
+  const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<CSSProperties | null>(null);
+  const open = position !== null;
+
+  function toggle() {
+    if (open) {
+      setPosition(null);
+      return;
+    }
+    const rect = button.current?.getBoundingClientRect();
+    if (!rect) return;
+    const left = Math.max(8, Math.min(rect.right - MENU_WIDTH, window.innerWidth - MENU_WIDTH - 8));
+    const below = window.innerHeight - rect.bottom;
+    setPosition(
+      below >= MENU_HEIGHT || below >= rect.top
+        ? { top: rect.bottom + 4, left, width: MENU_WIDTH }
+        : { bottom: window.innerHeight - rect.top + 4, left, width: MENU_WIDTH },
+    );
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setPosition(null);
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target as Node;
+      if (!menu.current?.contains(target) && !button.current?.contains(target)) close();
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        close();
+        button.current?.focus();
+      }
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    // The menu is placed once; close it if the page moves underneath.
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [open]);
+
+  // Events from the portal still bubble through React to the draggable card; stop them here.
+  const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
+
   return (
-    <details className="relative shrink-0" onPointerDown={(event) => event.stopPropagation()}>
-      <summary aria-label={`Move ${task.title}`} className="flex h-6 w-6 cursor-pointer list-none items-center justify-center rounded-md text-mist hover:bg-paper hover:text-ink">
+    <>
+      <button
+        ref={button}
+        type="button"
+        onClick={toggle}
+        onPointerDown={stop}
+        onKeyDown={stop}
+        aria-label={`Move ${task.title}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-mist hover:bg-paper hover:text-ink aria-expanded:bg-paper aria-expanded:text-ink"
+      >
         <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4" fill="currentColor">
           <circle cx="3.5" cy="8" r="1.3" />
           <circle cx="8" cy="8" r="1.3" />
           <circle cx="12.5" cy="8" r="1.3" />
         </svg>
-      </summary>
-      <div className="absolute right-0 z-20 mt-1 w-40 rounded-xl border border-line bg-white p-1 shadow-lg">
-        <p className="px-2.5 pt-1.5 pb-1 text-[11px] text-mist">Move to</p>
-        {BOARD_COLUMNS.map((column) => (
-          <button
-            key={column.status}
-            type="button"
-            disabled={column.status === current}
-            onClick={(event) => {
-              event.currentTarget.closest("details")?.removeAttribute("open");
-              onMove(column.status);
-            }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-ink hover:bg-paper disabled:text-mist disabled:hover:bg-transparent"
-          >
-            <span aria-hidden="true" className={`h-2 w-2 rounded-full ${COLUMN_TONE[column.status]}`} />
-            {column.label}
-          </button>
-        ))}
-        <Link href={`/tasks/${task.id}`} className="mt-1 block rounded-lg border-t border-line px-2.5 py-1.5 text-sm text-cobalt hover:bg-paper">
-          Open task
-        </Link>
-      </div>
-    </details>
+      </button>
+      {open
+        ? createPortal(
+            <div
+              ref={menu}
+              role="menu"
+              aria-label={`Move ${task.title}`}
+              onPointerDown={stop}
+              onKeyDown={stop}
+              style={position}
+              className="fixed z-[60] rounded-xl border border-line bg-white p-1 shadow-xl"
+            >
+              <p className="px-2.5 pt-1.5 pb-1 text-[11px] text-mist">Move to</p>
+              {BOARD_COLUMNS.map((column) => (
+                <button
+                  key={column.status}
+                  type="button"
+                  role="menuitem"
+                  disabled={column.status === current}
+                  onClick={() => {
+                    setPosition(null);
+                    onMove(column.status);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-ink hover:bg-paper disabled:text-mist disabled:hover:bg-transparent"
+                >
+                  <span aria-hidden="true" className={`h-2 w-2 rounded-full ${COLUMN_TONE[column.status]}`} />
+                  {column.label}
+                  {column.status === current ? <span className="ml-auto text-[11px]">current</span> : null}
+                </button>
+              ))}
+              <Link
+                href={`/tasks/${task.id}`}
+                role="menuitem"
+                onClick={() => setPosition(null)}
+                className="mt-1 block rounded-lg border-t border-line px-2.5 py-1.5 text-sm text-cobalt hover:bg-paper"
+              >
+                Open task
+              </Link>
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
   );
 }
