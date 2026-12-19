@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { taskManagerLogout } from "@/app/tasks/actions";
 import { SideDrawer, type DrawerLink } from "@/components/tasks/side-drawer";
 import { Logo } from "@/components/ui/logo";
 
@@ -46,22 +45,6 @@ export function TasksHeader({
             <SideDrawer
               links={links}
               active={active}
-              footer={
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm text-white">Team workspace</p>
-                    <p className="truncate text-xs text-fog">Signed in with the admin login</p>
-                  </div>
-                  <form action={taskManagerLogout}>
-                    <button
-                      type="submit"
-                      className="rounded-full border border-white/15 px-3 py-1.5 text-xs text-fog transition-colors hover:border-white/40 hover:text-white"
-                    >
-                      Sign out
-                    </button>
-                  </form>
-                </div>
-              }
             />
           ) : null}
         </div>

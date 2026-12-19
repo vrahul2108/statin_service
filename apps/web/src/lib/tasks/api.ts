@@ -8,9 +8,8 @@ import type {
   TaskRecord,
   TeamMemberRecord,
 } from "@statin/types";
-import { redirect } from "next/navigation";
 import { adminApiHeaders, apiUrl } from "@/lib/api";
-import type { TaskManagerSession } from "@/lib/tasks/auth";
+import { resetTaskSession, type TaskManagerSession } from "@/lib/tasks/auth";
 
 export class TaskManagerUnavailableError extends Error {}
 
@@ -36,7 +35,11 @@ async function get<T>(session: TaskManagerSession, path: string): Promise<T | nu
     throw new TaskManagerUnavailableError("The API is not reachable. Check that it is running and API_BASE_URL is set.");
   }
 
-  if (response.status === 401) redirect("/tasks/login?expired=1");
+  if (response.status === 401) {
+    // The Admin account was removed; it is recreated on the next request.
+    resetTaskSession();
+    throw new TaskManagerUnavailableError("Please reload the page.");
+  }
   if (response.status === 404) return null;
   if (!response.ok) {
     console.error(`[tasks] API responded ${response.status} for ${path}`);

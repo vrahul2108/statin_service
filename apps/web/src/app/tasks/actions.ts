@@ -1,90 +1,13 @@
 "use server";
 
-import type { AdminAccountResponse, BoardStatus, TaskField, TeamMemberField } from "@statin/types";
+import type { BoardStatus, TaskField, TeamMemberField } from "@statin/types";
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { getAdminConfig } from "@/lib/admin/config";
-import { safeEqual, verifyPassword } from "@/lib/admin/password";
-import { clearLoginFailures, loginBlockedFor, recordLoginFailure } from "@/lib/admin/rate-limit";
-import { adminApiHeaders, apiUrl } from "@/lib/api";
+import { apiUrl } from "@/lib/api";
 import { taskManagerHeaders } from "@/lib/tasks/api";
-import { requireTaskSession } from "@/lib/tasks/auth";
-import {
-  adminFingerprint,
-  clearTaskManagerCookie,
-  createTaskManagerToken,
-  setTaskManagerCookie,
-  taskManagerConfigured,
-} from "@/lib/tasks/session";
+import { requireTaskSession, resetTaskSession } from "@/lib/tasks/auth";
 
 const ID = /^[a-f0-9]{24}$/i;
-const FAILURE_DELAY_MS = 600;
-
-// ── Sign in / out (the /admin credentials) ───────────────────────────────────
-export type TaskManagerLoginState = { error?: string };
-
-async function clientKey() {
-  const list = await headers();
-  const ip = list.get("x-forwarded-for")?.split(",")[0]?.trim() || list.get("x-real-ip") || "local";
-  // Separate bucket from the /admin login.
-  return `tasks:${ip}`;
-}
-
-export async function taskManagerLogin(_previous: TaskManagerLoginState, formData: FormData): Promise<TaskManagerLoginState> {
-  const admin = getAdminConfig();
-  if (!taskManagerConfigured() || !admin) {
-    return { error: "The Task Manager is not set up yet. Set the admin login, API_BASE_URL and ADMIN_API_KEY on the server." };
-  }
-
-  const key = await clientKey();
-  const blockedMs = loginBlockedFor(key);
-  if (blockedMs > 0) {
-    const minutes = Math.ceil(blockedMs / 60000);
-    return { error: `Too many attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.` };
-  }
-
-  const username = String(formData.get("username") ?? "").trim();
-  const password = String(formData.get("password") ?? "");
-
-  // Always run the password check so timing does not reveal a wrong username.
-  const passwordOk =
-    password.length > 0 &&
-    password.length <= 256 &&
-    ("hash" in admin.password ? await verifyPassword(password, admin.password.hash) : safeEqual(password, admin.password.plain));
-  if (!passwordOk || !safeEqual(username, admin.username)) {
-    recordLoginFailure(key);
-    await new Promise((resolve) => setTimeout(resolve, FAILURE_DELAY_MS));
-    return { error: "Incorrect username or password." };
-  }
-
-  try {
-    const response = await fetch(apiUrl("/task-manager/admin"), {
-      method: "POST",
-      headers: { ...adminApiHeaders(), "Content-Type": "application/json" },
-      body: "{}",
-      cache: "no-store",
-      signal: AbortSignal.timeout(10_000),
-    });
-    const data = (await response.json().catch(() => null)) as AdminAccountResponse | null;
-    if (!response.ok || !data || data.status !== "success") return { error: "Could not sign in right now. Try again in a moment." };
-
-    clearLoginFailures(key);
-    await setTaskManagerCookie(
-      createTaskManagerToken({ sub: data.member.id, name: data.member.name, fp: adminFingerprint(admin.passwordFingerprint) }),
-    );
-  } catch (error) {
-    console.error("[tasks] Login could not reach the API:", error);
-    return { error: "The server is not reachable. Try again in a moment." };
-  }
-
-  redirect("/tasks");
-}
-
-export async function taskManagerLogout() {
-  await clearTaskManagerCookie();
-  redirect("/tasks/login");
-}
 
 // ── Saving through the API ───────────────────────────────────────────────────
 type SaveResult<E extends string> = { ok: true } | { ok: false; message: string; errors?: Partial<Record<E, string>> };
@@ -105,7 +28,11 @@ async function send<E extends string>(path: string, method: "POST" | "PUT" | "DE
     return { ok: false, message: "The server is not reachable. Try again in a moment." };
   }
 
-  if (response.status === 401) redirect("/tasks/login?expired=1");
+  if (response.status === 401) {
+    // The Admin account was removed; it is recreated on the next request.
+    resetTaskSession();
+    return { ok: false, message: "Please try that again." };
+  }
 
   if (!response.ok) {
     const data = (await response.json().catch(() => null)) as { message?: string; error?: string; errors?: Partial<Record<E, string>> } | null;

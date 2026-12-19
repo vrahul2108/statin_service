@@ -41,7 +41,7 @@ export function SideDrawer({
 }: {
   links: DrawerLink[];
   active?: string;
-  footer: ReactNode;
+  footer?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const mounted = useMounted();
@@ -177,7 +177,7 @@ export function SideDrawer({
                       </Link>
                     ))}
                   </nav>
-                  <div className="border-t border-night-line p-4">{footer}</div>
+                  {footer ? <div className="border-t border-night-line p-4">{footer}</div> : null}
                 </div>
               </div>
             </>,
