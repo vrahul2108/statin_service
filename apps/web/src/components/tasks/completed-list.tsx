@@ -32,8 +32,8 @@ export function CompletedList({ tasks, members }: { tasks: TaskRecord[]; members
 
       {visible.length === 0 ? (
         <div className="mt-5 rounded-3xl border border-dashed border-line bg-white px-6 py-14 text-center">
-          <p className="text-lg font-medium">{tasks.length === 0 ? "Nothing completed yet" : "Nothing for this member yet"}</p>
-          <p className="mx-auto mt-2 max-w-sm text-sm text-mist">Tasks show up here once they are moved to Done.</p>
+          <p className="text-lg font-medium">{tasks.length === 0 ? "The Bin is empty" : "Nothing for this member yet"}</p>
+          <p className="mx-auto mt-2 max-w-sm text-sm text-mist">Tasks land here once they are moved to Done.</p>
         </div>
       ) : (
         <ul className="mt-5 divide-y divide-line overflow-hidden rounded-3xl border border-line bg-white">

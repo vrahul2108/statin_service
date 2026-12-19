@@ -61,7 +61,7 @@ async function TaskDetail({ params }: { params: PageProps<"/tasks/[id]">["params
       <TasksHeader title="Task" active="board" />
       <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
         <Link href={closed ? "/tasks/history" : "/tasks"} className="text-sm text-mist hover:text-ink">
-          ← {closed ? "Completed tasks" : "Task dashboard"}
+          ← {closed ? "Bin" : "Task dashboard"}
         </Link>
 
         <div className="mt-5 grid gap-6 lg:grid-cols-12">

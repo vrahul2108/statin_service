@@ -21,29 +21,22 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useOptimistic, useRef, useState, useTransition, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { moveTask, toggleChecklistItem } from "@/app/tasks/actions";
+import { moveTask } from "@/app/tasks/actions";
 import { Avatar } from "@/components/tasks/avatar";
-import { DeadlineBadge, LocalTime } from "@/components/tasks/local-time";
+import { DeadlineBadge } from "@/components/tasks/local-time";
 import { TaskForm } from "@/components/tasks/task-form";
 import { BOARD_COLUMNS, boardColumn } from "@/lib/tasks/status";
 
 const REFRESH_MS = 5_000;
-const CHECKLIST_PREVIEW = 5;
 
 type Row = { member: TeamMemberRecord; droppable: boolean };
 
-type Change =
-  | { type: "move"; id: string; status: BoardStatus; assignee: TeamMemberRecord }
-  | { type: "toggle"; id: string; itemId: string; done: boolean };
+type Change = { type: "move"; id: string; status: BoardStatus; assignee: TeamMemberRecord };
 
 function applyChange(tasks: TaskRecord[], change: Change): TaskRecord[] {
   return tasks.map((task) => {
     if (task.id !== change.id) return task;
-    if (change.type === "move") return { ...task, status: change.status, assignee: change.assignee };
-    return {
-      ...task,
-      checklist: task.checklist.map((item) => (item.id === change.itemId ? { ...item, done: change.done } : item)),
-    };
+    return { ...task, status: change.status, assignee: change.assignee };
   });
 }
 
@@ -81,6 +74,7 @@ export function TaskBoard({
   const [, startTransition] = useTransition();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [dialog, setDialog] = useState<{ key: number; assigneeId?: string } | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   // Pause live refresh while dragging or adding a task.
@@ -108,20 +102,25 @@ export function TaskBoard({
   }, [dialog]);
 
   useEffect(() => {
-    if (!error) return;
-    const timer = setTimeout(() => setError(null), 5000);
+    if (!error && !notice) return;
+    const timer = setTimeout(() => {
+      setError(null);
+      setNotice(null);
+    }, 4000);
     return () => clearTimeout(timer);
-  }, [error]);
+  }, [error, notice]);
 
   // Rows: active members, then anyone inactive who still has tasks on the board.
   const rows: Row[] = members.map((member) => ({ member, droppable: true }));
-  for (const task of optimistic) {
+  for (const task of optimistic.filter((item) => boardColumn(item.status) !== "completed")) {
     if (!rows.some((row) => row.member.id === task.assignee.id)) rows.push({ member: task.assignee, droppable: false });
   }
 
+  // Done tasks leave the board for the Bin straight away.
+  const onBoard = optimistic.filter((task) => boardColumn(task.status) !== "completed");
   const inCell = (memberId: string, status: BoardStatus) =>
-    optimistic.filter((task) => task.assignee.id === memberId && boardColumn(task.status) === status);
-  const columnCount = (status: BoardStatus) => optimistic.filter((task) => boardColumn(task.status) === status).length;
+    onBoard.filter((task) => task.assignee.id === memberId && boardColumn(task.status) === status);
+  const columnCount = (status: BoardStatus) => onBoard.filter((task) => boardColumn(task.status) === status).length;
   const activeTask = optimistic.find((task) => task.id === activeId) ?? null;
 
   function onDragStart(event: DragStartEvent) {
@@ -144,16 +143,10 @@ export function TaskBoard({
       applyOptimistic({ type: "move", id: task.id, status, assignee });
       const result = await moveTask(task.id, status, assignee.id);
       if (result.error) setError(result.error);
+      else if (status === "completed") setNotice(`"${task.title}" moved to the Bin`);
     });
   }
 
-  function toggle(task: TaskRecord, itemId: string, done: boolean) {
-    startTransition(async () => {
-      applyOptimistic({ type: "toggle", id: task.id, itemId, done });
-      const result = await toggleChecklistItem(task.id, itemId, done);
-      if (result.error) setError(result.error);
-    });
-  }
 
   function openDialog(assigneeId?: string) {
     setDialog({ key: Date.now(), assigneeId });
@@ -165,12 +158,12 @@ export function TaskBoard({
   }
 
   const stats = [
-    ...BOARD_COLUMNS.map((column) => ({
-      label: column.status === "completed" ? "Done today" : column.label,
+    ...BOARD_COLUMNS.filter((column) => column.status !== "completed").map((column) => ({
+      label: column.label,
       value: columnCount(column.status),
       tone: COLUMN_TONE[column.status],
     })),
-    { label: "Done this week", value: completedThisWeek, tone: "bg-emerald-700" },
+    { label: "Done this week", value: completedThisWeek, tone: COLUMN_TONE.completed },
   ];
 
   return (
@@ -195,7 +188,7 @@ export function TaskBoard({
             Live
           </span>
           <Link href="/tasks/history" className="text-sm text-ink-soft hover:text-ink">
-            Completed tasks
+            Bin
           </Link>
           <button
             type="button"
@@ -224,43 +217,41 @@ export function TaskBoard({
         </div>
       ) : (
         <DndContext sensors={sensors} collisionDetection={dropTarget} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setActiveId(null)}>
-          <div className="flex-1 overflow-x-auto px-4 pb-8 sm:px-6">
+          {/* The board scrolls inside its own box so the column header can stay pinned. */}
+          <div className="mx-4 mb-6 max-h-[calc(100svh-8.5rem)] overflow-auto rounded-2xl border border-line sm:mx-6">
             <div
               role="table"
               aria-label="Task board"
-              className="grid min-w-[1060px] gap-px overflow-hidden rounded-2xl border border-line bg-line"
-              style={{ gridTemplateColumns: "200px repeat(4, minmax(0, 1fr))" } as CSSProperties}
+              className="grid min-w-[900px] gap-px bg-line"
+              style={{ gridTemplateColumns: "72px repeat(4, minmax(0, 1fr))" } as CSSProperties}
             >
               {/* Column headers */}
               <div role="row" className="contents">
-                <div role="columnheader" className="bg-paper-deep px-4 py-3 text-xs font-medium tracking-wide text-mist uppercase">
-                  Team member
+                <div role="columnheader" className="sticky top-0 z-10 bg-paper-deep px-2 py-3 text-center text-xs font-medium tracking-wide text-mist uppercase">
+                  Team
                 </div>
                 {BOARD_COLUMNS.map((column) => (
-                  <div key={column.status} role="columnheader" className="flex items-center gap-2 bg-paper-deep px-4 py-3">
+                  <div key={column.status} role="columnheader" className="sticky top-0 z-10 flex items-center gap-2 bg-paper-deep px-4 py-3">
                     <span aria-hidden="true" className={`h-2 w-2 rounded-full ${COLUMN_TONE[column.status]}`} />
                     <span className="text-xs font-medium tracking-wide text-ink uppercase">{column.label}</span>
-                    <span className="text-xs text-mist tabular-nums">{columnCount(column.status)}</span>
-                    {column.status === "completed" ? <span className="ml-auto text-[11px] text-mist">last 24 h</span> : null}
+                    {column.status === "completed" ? (
+                      <span className="ml-auto text-[11px] text-mist">drop to move to Bin</span>
+                    ) : (
+                      <span className="text-xs text-mist tabular-nums">{columnCount(column.status)}</span>
+                    )}
                   </div>
                 ))}
               </div>
 
               {rows.map(({ member, droppable }) => (
                 <div key={member.id} role="row" className="contents">
-                  <div role="rowheader" className="flex flex-col gap-3 bg-white px-4 py-4">
-                    <div className="flex items-center gap-3">
-                      <Avatar name={member.name} seed={member.username || member.id} />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-ink">{member.name}</p>
-                        <p className="truncate text-xs text-mist">{droppable ? member.title || "Team member" : "Inactive"}</p>
-                      </div>
-                    </div>
-                    <p className="text-xs text-mist tabular-nums">
-                      {BOARD_COLUMNS.slice(0, 3)
-                        .map((column) => `${inCell(member.id, column.status).length} ${column.label.toLowerCase()}`)
-                        .join(" · ")}
-                    </p>
+                  <div
+                    role="rowheader"
+                    title={droppable ? member.name : `${member.name} (inactive)`}
+                    className={`flex justify-center bg-white px-2 py-4 ${droppable ? "" : "opacity-50"}`}
+                  >
+                    <Avatar name={member.name} seed={member.username || member.id} />
+                    <span className="sr-only">{member.name}</span>
                   </div>
                   {BOARD_COLUMNS.map((column) => (
                     <Cell
@@ -276,7 +267,6 @@ export function TaskBoard({
                           key={task.id}
                           task={task}
                           dragging={task.id === activeId}
-                          onToggle={(itemId, done) => toggle(task, itemId, done)}
                           onMove={(status) => {
                             const assignee = members.find((item) => item.id === task.assignee.id);
                             if (assignee) move(task, status, assignee);
@@ -297,9 +287,17 @@ export function TaskBoard({
         </DndContext>
       )}
 
-      {error ? (
-        <div role="alert" className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-5 py-2.5 text-sm text-white shadow-lg">
-          {error}
+      {error || notice ? (
+        <div
+          role={error ? "alert" : "status"}
+          className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-5 py-2.5 text-sm text-white shadow-lg"
+        >
+          {error ?? notice}
+          {notice && !error ? (
+            <Link href="/tasks/history" className="ml-3 font-medium text-signal hover:underline">
+              Open Bin
+            </Link>
+          ) : null}
         </div>
       ) : null}
 
@@ -361,6 +359,9 @@ function Cell({
       }`}
     >
       {children}
+      {status === "completed" ? (
+        <p className="m-auto text-center text-[11px] text-mist">{isOver ? "Release to move to Bin" : "Done tasks go to the Bin"}</p>
+      ) : null}
       {onAdd ? (
         <button
           type="button"
@@ -377,12 +378,10 @@ function Cell({
 function Card({
   task,
   dragging,
-  onToggle,
   onMove,
 }: {
   task: TaskRecord;
   dragging: boolean;
-  onToggle: (itemId: string, done: boolean) => void;
   onMove: (status: BoardStatus) => void;
 }) {
   const { attributes, listeners, setNodeRef } = useDraggable({ id: task.id, data: { task } });
@@ -394,7 +393,7 @@ function Card({
       aria-roledescription="Draggable task"
       className={`touch-manipulation rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-cobalt ${dragging ? "opacity-40" : ""}`}
     >
-      <CardBody task={task} onToggle={onToggle} onMove={onMove} />
+      <CardBody task={task} onMove={onMove} />
     </div>
   );
 }
@@ -402,88 +401,27 @@ function Card({
 function CardBody({
   task,
   overlay = false,
-  onToggle,
   onMove,
 }: {
   task: TaskRecord;
   overlay?: boolean;
-  onToggle?: (itemId: string, done: boolean) => void;
   onMove?: (status: BoardStatus) => void;
 }) {
-  const [showAll, setShowAll] = useState(false);
-  const done = task.checklist.filter((item) => item.done).length;
-  const total = task.checklist.length;
-  const finished = boardColumn(task.status) === "completed";
-  const items = showAll ? task.checklist : task.checklist.slice(0, CHECKLIST_PREVIEW);
-  const ready = total > 0 && done === total && !finished && task.status !== "in_review";
-
   return (
     <article
       className={`cursor-grab rounded-xl border bg-white p-3 text-left active:cursor-grabbing ${
         overlay ? "rotate-1 border-cobalt/40 shadow-xl" : "border-line shadow-[0_1px_2px_rgb(15_23_42/0.04)] hover:border-ink/20"
-      } ${finished ? "opacity-75" : ""}`}
+      }`}
     >
       <div className="flex items-start gap-2">
-        <Link
-          href={`/tasks/${task.id}`}
-          className={`min-w-0 flex-1 text-sm leading-snug font-medium text-ink hover:text-cobalt ${finished ? "line-through decoration-ink/30" : ""}`}
-        >
+        <Link href={`/tasks/${task.id}`} className="min-w-0 flex-1 text-sm leading-snug font-medium text-ink hover:text-cobalt">
           {task.title}
         </Link>
         {onMove ? <MoveMenu task={task} onMove={onMove} /> : null}
       </div>
-
-      {total > 0 ? (
-        <div className="mt-2.5">
-          <div className="flex items-center gap-2">
-            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-paper-deep">
-              <div className="h-full rounded-full bg-emerald-500 transition-[width]" style={{ width: `${(done / total) * 100}%` }} />
-            </div>
-            <span className="text-[11px] text-mist tabular-nums">
-              {done}/{total}
-            </span>
-          </div>
-          <ul className="mt-2 space-y-1">
-            {items.map((item) => (
-              <li key={item.id}>
-                <label className="flex cursor-pointer items-start gap-2 text-xs text-ink-soft" onPointerDown={(event) => event.stopPropagation()}>
-                  <input
-                    type="checkbox"
-                    checked={item.done}
-                    disabled={!onToggle}
-                    onChange={(event) => onToggle?.(item.id, event.target.checked)}
-                    className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-emerald-600"
-                  />
-                  <span className={item.done ? "text-mist line-through" : ""}>{item.text}</span>
-                </label>
-              </li>
-            ))}
-          </ul>
-          {total > CHECKLIST_PREVIEW ? (
-            <button
-              type="button"
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={() => setShowAll((value) => !value)}
-              className="mt-1 text-[11px] text-cobalt hover:underline"
-            >
-              {showAll ? "Show less" : `+${total - CHECKLIST_PREVIEW} more`}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-
-      {task.deadline || finished || ready ? (
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-          {ready ? <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">All done · ready to move</span> : null}
-          {finished && task.completedAt ? (
-            <span className="text-[11px] text-mist">
-              Done <LocalTime iso={task.completedAt} />
-            </span>
-          ) : task.deadline ? (
-            <DeadlineBadge iso={task.deadline} closed={finished} />
-          ) : null}
-        </div>
-      ) : null}
+      <div className="mt-2">
+        {task.deadline ? <DeadlineBadge iso={task.deadline} /> : <span className="text-[11px] text-mist">No due date</span>}
+      </div>
     </article>
   );
 }
@@ -591,7 +529,7 @@ function MoveMenu({ task, onMove }: { task: TaskRecord; onMove: (status: BoardSt
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-ink hover:bg-paper disabled:text-mist disabled:hover:bg-transparent"
                 >
                   <span aria-hidden="true" className={`h-2 w-2 rounded-full ${COLUMN_TONE[column.status]}`} />
-                  {column.label}
+                  {column.status === "completed" ? "Done → Bin" : column.label}
                   {column.status === current ? <span className="ml-auto text-[11px]">current</span> : null}
                 </button>
               ))}

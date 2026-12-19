@@ -283,17 +283,13 @@ export async function updateTeamMember(req: Request<{ id: string }>, res: Respon
 }
 
 // ── Board ────────────────────────────────────────────────────────────────────
-/** Open tasks, plus tasks finished in the last 24 hours, plus the team. */
+/** Open tasks and the team. */
 export async function getBoard(_req: Request, res: Response<TaskBoardResponse | { error: string }>) {
   const now = Date.now();
   try {
     const [docs, members, completedThisWeek] = await Promise.all([
-      Task.find({
-        $or: [
-          { status: { $nin: CLOSED_STATUSES } },
-          { status: "completed", completedAt: { $gte: new Date(now - DAY_MS) } },
-        ],
-      })
+      // Done tasks go to the Bin (the closed list) as soon as they are finished.
+      Task.find({ status: { $nin: CLOSED_STATUSES } })
         .sort({ createdAt: 1 })
         .populate(POPULATE)
         .lean<StoredTask[]>(),

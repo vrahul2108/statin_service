@@ -8,11 +8,11 @@ import { TasksHeader, TasksSkeleton, TasksUnavailable } from "@/components/tasks
 import { listActivity, listAllTeam, listTasks, TaskManagerUnavailableError } from "@/lib/tasks/api";
 import { requireTaskSession } from "@/lib/tasks/auth";
 
-export const metadata: Metadata = { title: "Completed tasks" };
+export const metadata: Metadata = { title: "Bin" };
 
 export default function CompletedTasksPage() {
   return (
-    <Suspense fallback={<TasksSkeleton title="Completed tasks" active="board" />}>
+    <Suspense fallback={<TasksSkeleton title="Bin" active="board" />}>
       <Completed />
     </Suspense>
   );
@@ -30,7 +30,7 @@ async function Completed() {
     if (!(error instanceof TaskManagerUnavailableError)) throw error;
     return (
       <>
-        <TasksHeader title="Completed tasks" active="board" />
+        <TasksHeader title="Bin" active="board" />
         <TasksUnavailable message={error.message} />
       </>
     );
@@ -38,16 +38,16 @@ async function Completed() {
 
   return (
     <>
-      <TasksHeader title="Completed tasks" active="board" />
+      <TasksHeader title="Bin" active="board" />
       <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
         <Link href="/tasks" className="text-sm text-mist hover:text-ink">
           ← Task dashboard
         </Link>
-        <h2 className="mt-4 text-3xl font-medium tracking-tight">Completed tasks</h2>
-        <p className="mt-2 text-sm text-mist">Done tasks leave the dashboard after 24 hours; they are all kept here.</p>
+        <h2 className="mt-4 text-3xl font-medium tracking-tight">Bin</h2>
+        <p className="mt-2 text-sm text-mist">Tasks moved to Done land here. Open one to move it back to the board.</p>
 
         <div className="mt-8 grid gap-8 lg:grid-cols-12">
-          <section aria-label="Completed tasks" className="lg:col-span-7">
+          <section aria-label="Done tasks" className="lg:col-span-7">
             <CompletedList tasks={closed} members={team} />
           </section>
           <section aria-labelledby="activity-title" className="lg:col-span-5">
