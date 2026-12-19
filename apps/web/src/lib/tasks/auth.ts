@@ -1,32 +1,45 @@
 import "server-only";
-import { io } from "next/cache";
-import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
-import { getAdminConfig } from "@/lib/admin/config";
-import { safeEqual } from "@/lib/admin/password";
-import { adminFingerprint, TASK_MANAGER_COOKIE, verifyTaskManagerToken } from "@/lib/tasks/session";
+import type { AdminAccountResponse } from "@statin/types";
+import { connection } from "next/server";
+import { adminApiHeaders, apiUrl } from "@/lib/api";
 
-/** The signed-in team, acting as the built-in Admin account. */
+/**
+ * /tasks has no sign-in (by the owner's choice): every change is recorded under
+ * the built-in Admin account, which the API creates on first use. /tasks is
+ * kept out of search engines (robots.txt and noindex), but anyone with the
+ * link can see and change tasks.
+ */
 export type TaskManagerSession = { id: string; name: string };
 
-/** Reads the request cookie, so callers always render at request time. */
-export async function getTaskManagerSession(): Promise<TaskManagerSession | null> {
-  const token = (await cookies()).get(TASK_MANAGER_COOKIE)?.value;
-  if (!token) return null;
-  // Expiry is checked against the clock; wait for the real request.
-  await io();
-  const payload = verifyTaskManagerToken(token);
-  if (!payload) return null;
+let account: TaskManagerSession | null = null;
 
-  // Access follows the /admin credentials: a new admin password ends this session.
-  const config = getAdminConfig();
-  if (!config || !safeEqual(payload.fp, adminFingerprint(config.passwordFingerprint))) return null;
+/** The shared Admin account (looked up once per server process). */
+export async function requireTaskSession(): Promise<TaskManagerSession> {
+  // Request-time only: never baked into a prerendered page.
+  await connection();
+  if (account) return account;
 
-  return { id: payload.sub, name: payload.name };
+  let data: AdminAccountResponse | null = null;
+  try {
+    const response = await fetch(apiUrl("/task-manager/admin"), {
+      method: "POST",
+      headers: { ...adminApiHeaders(), "Content-Type": "application/json" },
+      body: "{}",
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    data = (await response.json().catch(() => null)) as AdminAccountResponse | null;
+  } catch (error) {
+    console.error("[tasks] Could not reach the API:", error);
+  }
+  if (!data || data.status !== "success") {
+    throw new Error("The Task Manager API is not reachable. Check that it is running and API_BASE_URL and ADMIN_API_KEY are set.");
+  }
+  account = { id: data.member.id, name: data.member.name };
+  return account;
 }
 
-export async function requireTaskSession(): Promise<TaskManagerSession> {
-  const session = await getTaskManagerSession();
-  if (!session) redirect("/tasks/login");
-  return session;
+/** Forget the cached account (the API said it no longer exists). */
+export function resetTaskSession() {
+  account = null;
 }
