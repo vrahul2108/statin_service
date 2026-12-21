@@ -1,9 +1,10 @@
 import type { BoardStatus, TaskStatus } from "@statin/types";
 
-/** The four board columns, in order. */
+/** The board columns, in order. */
 export const BOARD_COLUMNS: { status: BoardStatus; label: string }[] = [
   { status: "pending", label: "To do" },
   { status: "in_progress", label: "In progress" },
+  { status: "on_hold", label: "On hold" },
   { status: "in_review", label: "Review" },
   { status: "completed", label: "Done" },
 ];
@@ -27,9 +28,8 @@ export const STATUS_STYLE: Record<TaskStatus, string> = {
   cancelled: "bg-rose-50 text-rose-700 ring-rose-200",
 };
 
-/** Which board column a task sits in (older on-hold tasks show under In progress). */
+/** Which board column a task sits in (cancelled tasks are not on the board). */
 export function boardColumn(status: TaskStatus): BoardStatus | null {
-  if (status === "on_hold") return "in_progress";
   if (status === "cancelled") return null;
   return status;
 }

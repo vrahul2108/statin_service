@@ -64,7 +64,7 @@ type Actor = { id: string; name: string };
 const ADMIN_USERNAME = "@admin";
 const MEMBERS_ONLY = { role: { $ne: "admin" as const } };
 const MEMBER_FIELDS = "name username title role active";
-const BOARD_STATUSES = ["pending", "in_progress", "in_review", "completed"] as const;
+const BOARD_STATUSES = ["pending", "in_progress", "on_hold", "in_review", "completed"] as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_CLOSED = 300;
