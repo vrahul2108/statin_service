@@ -18,16 +18,16 @@ import {
 } from "@dnd-kit/core";
 import type { BoardStatus, TaskRecord, TeamMemberRecord } from "@statin/types";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useOptimistic, useRef, useState, useTransition, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { moveTask } from "@/app/tasks/actions";
+import { loadBoard, moveTask } from "@/app/tasks/actions";
 import { Avatar } from "@/components/tasks/avatar";
 import { DeadlineBadge } from "@/components/tasks/local-time";
 import { TaskForm } from "@/components/tasks/task-form";
 import { BOARD_COLUMNS, boardColumn } from "@/lib/tasks/status";
 
 const REFRESH_MS = 5_000;
+const MAX_RETRY_MS = 60_000;
 
 type Row = { member: TeamMemberRecord; droppable: boolean };
 
@@ -51,6 +51,7 @@ const cellId = (memberId: string, status: BoardStatus) => `${memberId}::${status
 const COLUMN_TONE: Record<BoardStatus, string> = {
   pending: "bg-slate-400",
   in_progress: "bg-cobalt",
+  on_hold: "bg-amber-500",
   in_review: "bg-sky-500",
   completed: "bg-emerald-500",
 };
@@ -60,16 +61,17 @@ const COLUMN_TONE: Record<BoardStatus, string> = {
  * in sees the same board; it refreshes every few seconds so changes made by
  * others show up without reloading.
  */
-export function TaskBoard({
-  tasks,
-  members,
-  completedThisWeek,
-}: {
-  tasks: TaskRecord[];
-  members: TeamMemberRecord[];
-  completedThisWeek: number;
-}) {
-  const router = useRouter();
+export function TaskBoard(initial: { tasks: TaskRecord[]; members: TeamMemberRecord[]; completedThisWeek: number }) {
+  // The board keeps its own copy of the data. It is replaced by fresh server
+  // props (after our own changes) and by the live refresh (changes by others).
+  const [board, setBoard] = useState(initial);
+  const [lastProps, setLastProps] = useState(initial);
+  if (initial.tasks !== lastProps.tasks || initial.members !== lastProps.members) {
+    setLastProps(initial);
+    setBoard(initial);
+  }
+  const { tasks, members, completedThisWeek } = board;
+  const [offline, setOffline] = useState(false);
   const [optimistic, applyOptimistic] = useOptimistic(tasks, applyChange);
   const [, startTransition] = useTransition();
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -86,14 +88,57 @@ export function TaskBoard({
     useSensor(KeyboardSensor),
   );
 
-  // Live board: pick up changes made by others.
+  // Live board: pick up changes made by others. A failed refresh (sleep, no
+  // network, slow API) keeps the current board and retries with growing gaps.
   useEffect(() => {
     if (paused) return;
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") router.refresh();
-    }, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [router, paused]);
+    let cancelled = false;
+    let failures = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const schedule = (ms: number) => {
+      clearTimeout(timer);
+      timer = setTimeout(tick, ms);
+    };
+    async function tick() {
+      if (cancelled) return;
+      if (document.visibilityState !== "visible" || !navigator.onLine) {
+        schedule(REFRESH_MS);
+        return;
+      }
+      let result: Awaited<ReturnType<typeof loadBoard>> | null = null;
+      try {
+        result = await loadBoard();
+      } catch {
+        // The request itself failed (e.g. the network was suspended).
+      }
+      if (cancelled) return;
+      if (result && "board" in result) {
+        failures = 0;
+        setOffline(false);
+        setBoard(result.board);
+        schedule(REFRESH_MS);
+      } else {
+        failures += 1;
+        setOffline(true);
+        schedule(Math.min(REFRESH_MS * 2 ** failures, MAX_RETRY_MS));
+      }
+    }
+    // Back from sleep or offline: refresh right away.
+    const now = () => schedule(0);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") now();
+    };
+    window.addEventListener("online", now);
+    document.addEventListener("visibilitychange", onVisible);
+    schedule(REFRESH_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      window.removeEventListener("online", now);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [paused]);
 
   useEffect(() => {
     if (!dialog) return;
@@ -141,7 +186,13 @@ export function TaskBoard({
   function move(task: TaskRecord, status: BoardStatus, assignee: TeamMemberRecord) {
     startTransition(async () => {
       applyOptimistic({ type: "move", id: task.id, status, assignee });
-      const result = await moveTask(task.id, status, assignee.id);
+      let result: { error?: string };
+      try {
+        result = await moveTask(task.id, status, assignee.id);
+      } catch {
+        // Offline or the server didn't answer: the card goes back where it was.
+        result = { error: "Couldn't save the move. Check your connection and try again." };
+      }
       if (result.error) setError(result.error);
       else if (status === "completed") setNotice(`"${task.title}" moved to the Bin`);
     });
@@ -180,13 +231,24 @@ export function TaskBoard({
           ))}
         </dl>
         <div className="ml-auto flex items-center gap-3">
-          <span className="hidden items-center gap-1.5 text-xs text-mist sm:flex" title="The board refreshes every few seconds">
-            <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+          {offline ? (
+            <span
+              role="status"
+              className="flex items-center gap-1.5 text-xs text-amber-700"
+              title="The server can't be reached right now. The board keeps what it shows and tries again."
+            >
+              <span className="h-2 w-2 rounded-full bg-amber-500" />
+              Reconnecting…
             </span>
-            Live
-          </span>
+          ) : (
+            <span className="hidden items-center gap-1.5 text-xs text-mist sm:flex" title="The board refreshes every few seconds">
+              <span className="relative flex h-2 w-2">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+              </span>
+              Live
+            </span>
+          )}
           <Link href="/tasks/history" className="text-sm text-ink-soft hover:text-ink">
             Bin
           </Link>
@@ -222,8 +284,8 @@ export function TaskBoard({
             <div
               role="table"
               aria-label="Task board"
-              className="grid min-w-[900px] gap-px bg-line"
-              style={{ gridTemplateColumns: "72px repeat(4, minmax(0, 1fr))" } as CSSProperties}
+              className="grid min-w-[1000px] gap-px bg-line"
+              style={{ gridTemplateColumns: "72px repeat(4, minmax(0, 1fr)) 120px" } as CSSProperties}
             >
               {/* Column headers */}
               <div role="row" className="contents">
@@ -234,9 +296,7 @@ export function TaskBoard({
                   <div key={column.status} role="columnheader" className="sticky top-0 z-10 flex items-center gap-2 bg-paper-deep px-4 py-3">
                     <span aria-hidden="true" className={`h-2 w-2 rounded-full ${COLUMN_TONE[column.status]}`} />
                     <span className="text-xs font-medium tracking-wide text-ink uppercase">{column.label}</span>
-                    {column.status === "completed" ? (
-                      <span className="ml-auto text-[11px] text-mist">drop to move to Bin</span>
-                    ) : (
+                    {column.status === "completed" ? null : (
                       <span className="text-xs text-mist tabular-nums">{columnCount(column.status)}</span>
                     )}
                   </div>
@@ -360,7 +420,7 @@ function Cell({
     >
       {children}
       {status === "completed" ? (
-        <p className="m-auto text-center text-[11px] text-mist">{isOver ? "Release to move to Bin" : "Done tasks go to the Bin"}</p>
+        <p className="m-auto text-center text-[11px] text-mist">{isOver ? "Drop → Bin" : "→ Bin"}</p>
       ) : null}
       {onAdd ? (
         <button

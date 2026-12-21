@@ -7,8 +7,12 @@ export const metadata: Metadata = {
 
 export default function TaskManagerLayout({ children }: LayoutProps<"/tasks">) {
   return (
-    <main id="main" className="flex min-h-svh flex-1 flex-col bg-paper">
-      {children}
-    </main>
+    <>
+      {/* The site's page background is dark (marketing pages); keep it light behind the board. */}
+      <style>{"html{background:var(--color-paper)}"}</style>
+      <main id="main" className="flex min-h-svh flex-1 flex-col bg-paper">
+        {children}
+      </main>
+    </>
   );
 }

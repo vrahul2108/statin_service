@@ -1,10 +1,10 @@
 "use server";
 
-import type { BoardStatus, TaskField, TeamMemberField } from "@statin/types";
+import type { BoardStatus, TaskBoardResponse, TaskField, TeamMemberField } from "@statin/types";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { apiUrl } from "@/lib/api";
-import { taskManagerHeaders } from "@/lib/tasks/api";
+import { getBoard, taskManagerHeaders } from "@/lib/tasks/api";
 import { requireTaskSession, resetTaskSession } from "@/lib/tasks/auth";
 
 const ID = /^[a-f0-9]{24}$/i;
@@ -137,4 +137,18 @@ export async function setMemberActive(formData: FormData) {
     title: String(formData.get("title") ?? ""),
     active: formData.get("active") === "true",
   });
+}
+
+// ── Live board refresh ───────────────────────────────────────────────────────
+/**
+ * Fresh board data for the live refresh. Never throws: on failure the board
+ * keeps what it shows and tries again later.
+ */
+export async function loadBoard(): Promise<{ board: TaskBoardResponse } | { error: string }> {
+  try {
+    return { board: await getBoard(await requireTaskSession()) };
+  } catch (error) {
+    console.error("[tasks] Live refresh failed:", error instanceof Error ? error.message : error);
+    return { error: "Couldn't reach the server." };
+  }
 }

@@ -177,8 +177,8 @@ export type ListSentEmailsResponse = { emails: SentEmailRecord[] };
 export const TASK_STATUSES = ["pending", "in_progress", "on_hold", "in_review", "completed", "cancelled"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
-/** The four board columns: To do, In progress, Review, Done. */
-export type BoardStatus = "pending" | "in_progress" | "in_review" | "completed";
+/** The board columns: To do, In progress, On hold, Review, Done. */
+export type BoardStatus = "pending" | "in_progress" | "on_hold" | "in_review" | "completed";
 
 /** Statuses that count as finished; everything else is current work. */
 export const CLOSED_TASK_STATUSES: readonly TaskStatus[] = ["completed", "cancelled"];
