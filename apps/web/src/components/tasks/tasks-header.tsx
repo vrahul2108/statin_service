@@ -15,9 +15,15 @@ const links: DrawerLink[] = [
     href: "/tasks/team",
     icon: <path d="M1.5 13c0-2 2-3.2 4.5-3.2S10.5 11 10.5 13M6 7.5a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4ZM10.5 3.3a2.2 2.2 0 0 1 0 4.2M12 9.9c1.5.4 2.5 1.4 2.5 3.1" />,
   },
+  {
+    id: "roles",
+    label: "Roles & responsibilities",
+    href: "/tasks/roles",
+    icon: <path d="M3.5 2.5h9v11h-9zM5.75 5.5h.01M7.75 5.5h2.75M5.75 8h.01M7.75 8h2.75M5.75 10.5h.01M7.75 10.5h2.75" />,
+  },
 ];
 
-export type TasksSection = "board" | "team";
+export type TasksSection = "board" | "team" | "roles";
 
 /** Slim top bar for every /tasks page; navigation lives in the right-hand drawer. */
 export function TasksHeader({

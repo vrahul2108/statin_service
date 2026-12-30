@@ -3,7 +3,10 @@ import type {
   ChecklistItem,
   ListTaskActivityResponse,
   ListTasksResponse,
+  ListTeamDetailsResponse,
   ListTeamMembersResponse,
+  MemberRoleField,
+  SaveMemberRoleResponse,
   SaveTaskResponse,
   SaveTeamMemberResponse,
   TaskActivityRecord,
@@ -11,6 +14,7 @@ import type {
   TaskField,
   TaskHistoryEntry,
   TaskRecord,
+  TeamMemberDetails,
   TeamMemberField,
   TeamMemberRecord,
 } from "@statin/types";
@@ -39,6 +43,7 @@ type StoredMember = {
   name?: string;
   username?: string;
   title?: string;
+  responsibilities?: string[];
   active?: boolean;
   role?: "member" | "admin";
 };
@@ -64,6 +69,8 @@ type Actor = { id: string; name: string };
 const ADMIN_USERNAME = "@admin";
 const MEMBERS_ONLY = { role: { $ne: "admin" as const } };
 const MEMBER_FIELDS = "name username title role active";
+const MEMBER_DETAIL_FIELDS = `${MEMBER_FIELDS} responsibilities`;
+const MAX_RESPONSIBILITIES = 30;
 const BOARD_STATUSES = ["pending", "in_progress", "on_hold", "in_review", "completed"] as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -87,6 +94,10 @@ function toMember(doc: StoredMember | Types.ObjectId | null | undefined): TeamMe
     role: doc.role ?? "member",
     active: doc.active ?? true,
   };
+}
+
+function toMemberDetails(doc: StoredMember): TeamMemberDetails {
+  return { ...toMember(doc), responsibilities: doc.responsibilities ?? [] };
 }
 
 function toHistory(entry: ITaskHistory): TaskHistoryEntry {
@@ -209,11 +220,11 @@ export async function listTeamMembers(_req: Request, res: Response<ListTeamMembe
   }
 }
 
-/** Every member, including inactive ones (Team page). */
-export async function listAllTeamMembers(_req: Request, res: Response<ListTeamMembersResponse | { error: string }>) {
+/** Every member with their responsibilities, including inactive ones (Team and Roles pages). */
+export async function listAllTeamMembers(_req: Request, res: Response<ListTeamDetailsResponse | { error: string }>) {
   try {
-    const docs = await TeamMember.find({ ...MEMBERS_ONLY }).select(MEMBER_FIELDS).sort({ active: -1, createdAt: 1 }).lean<StoredMember[]>();
-    return res.json({ members: docs.map(toMember) });
+    const docs = await TeamMember.find({ ...MEMBERS_ONLY }).select(MEMBER_DETAIL_FIELDS).sort({ active: -1, createdAt: 1 }).lean<StoredMember[]>();
+    return res.json({ members: docs.map(toMemberDetails) });
   } catch (err) {
     console.error("[tasks] Failed to list members:", err);
     return res.status(500).json({ error: "Could not load the team." });
@@ -279,6 +290,37 @@ export async function updateTeamMember(req: Request<{ id: string }>, res: Respon
   } catch (err) {
     console.error("[tasks] Update member failed:", err);
     return res.status(500).json({ status: "error", message: "Could not save the team member." });
+  }
+}
+
+/** Role and responsibilities (/tasks/roles). Leaves the name and board status alone. */
+export async function updateMemberRole(req: Request<{ id: string }>, res: Response<SaveMemberRoleResponse>) {
+  if (!isValidObjectId(req.params.id)) return res.status(404).json({ status: "error", message: "Team member not found." });
+
+  const title = String(req.body?.title ?? "").trim();
+  const raw: unknown = req.body?.responsibilities;
+  const responsibilities = (Array.isArray(raw) ? raw : []).map((item) => String(item ?? "").trim()).filter(Boolean);
+  const errors: Partial<Record<MemberRoleField, string>> = {};
+  if (title.length > 80) errors.title = "Keep the role under 80 characters.";
+  if (responsibilities.length > MAX_RESPONSIBILITIES) errors.responsibilities = `Keep it to ${MAX_RESPONSIBILITIES} responsibilities.`;
+  else if (responsibilities.some((item) => item.length > 300)) errors.responsibilities = "Keep each responsibility under 300 characters.";
+  if (Object.keys(errors).length > 0) {
+    return res.status(422).json({ status: "error", message: "Check the highlighted fields.", errors });
+  }
+
+  try {
+    const doc = await TeamMember.findOneAndUpdate(
+      { _id: req.params.id, ...MEMBERS_ONLY },
+      { title, responsibilities },
+      { returnDocument: "after", runValidators: true },
+    )
+      .select(MEMBER_DETAIL_FIELDS)
+      .lean<StoredMember>();
+    if (!doc) return res.status(404).json({ status: "error", message: "Team member not found." });
+    return res.json({ status: "success", member: toMemberDetails(doc) });
+  } catch (err) {
+    console.error("[tasks] Update role failed:", err);
+    return res.status(500).json({ status: "error", message: "Could not save the role and responsibilities." });
   }
 }
 
