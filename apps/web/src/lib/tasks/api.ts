@@ -2,10 +2,12 @@ import "server-only";
 import type {
   ListTaskActivityResponse,
   ListTasksResponse,
+  ListTeamDetailsResponse,
   ListTeamMembersResponse,
   TaskActivityRecord,
   TaskBoardResponse,
   TaskRecord,
+  TeamMemberDetails,
   TeamMemberRecord,
 } from "@statin/types";
 import { adminApiHeaders, apiUrl } from "@/lib/api";
@@ -58,9 +60,9 @@ export async function listTeam(session: TaskManagerSession): Promise<TeamMemberR
   return (await get<ListTeamMembersResponse>(session, "/task-manager/members"))?.members ?? [];
 }
 
-/** Every member including inactive ones (Team page). */
-export async function listAllTeam(session: TaskManagerSession): Promise<TeamMemberRecord[]> {
-  return (await get<ListTeamMembersResponse>(session, "/task-manager/members/all"))?.members ?? [];
+/** Every member with their responsibilities, including inactive ones (Team and Roles pages). */
+export async function listAllTeam(session: TaskManagerSession): Promise<TeamMemberDetails[]> {
+  return (await get<ListTeamDetailsResponse>(session, "/task-manager/members/all"))?.members ?? [];
 }
 
 export async function listTasks(session: TaskManagerSession, scope: "open" | "closed"): Promise<TaskRecord[]> {

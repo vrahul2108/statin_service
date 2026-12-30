@@ -1,6 +1,6 @@
 "use server";
 
-import type { BoardStatus, TaskBoardResponse, TaskField, TeamMemberField } from "@statin/types";
+import type { BoardStatus, MemberRoleField, TaskBoardResponse, TaskField, TeamMemberField } from "@statin/types";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { apiUrl } from "@/lib/api";
@@ -137,6 +137,27 @@ export async function setMemberActive(formData: FormData) {
     title: String(formData.get("title") ?? ""),
     active: formData.get("active") === "true",
   });
+}
+
+export type MemberRoleFormState = {
+  ok?: boolean;
+  message?: string;
+  errors?: Partial<Record<MemberRoleField, string>>;
+};
+
+/** Role and responsibilities (one per line) from /tasks/roles. */
+export async function saveMemberRole(_previous: MemberRoleFormState, formData: FormData): Promise<MemberRoleFormState> {
+  const id = String(formData.get("id") ?? "");
+  if (!ID.test(id)) return { message: "Team member not found." };
+
+  const result = await send<MemberRoleField>(`/task-manager/members/${id}/role`, "PUT", {
+    title: String(formData.get("title") ?? ""),
+    responsibilities: String(formData.get("responsibilities") ?? "")
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^\s*[-*•]\s+/, "").trim())
+      .filter(Boolean),
+  });
+  return result.ok ? { ok: true } : { message: result.message, errors: result.errors };
 }
 
 // ── Live board refresh ───────────────────────────────────────────────────────

@@ -196,6 +196,17 @@ export type TeamMemberRecord = {
   active: boolean;
 };
 
+/** A member with what they are responsible for (Team and Roles & responsibilities pages). */
+export type TeamMemberDetails = TeamMemberRecord & { responsibilities: string[] };
+
+/** Role and responsibilities, set on /tasks/roles. */
+export type MemberRoleInput = { title: string; responsibilities: string[] };
+export type MemberRoleField = keyof MemberRoleInput;
+
+export type SaveMemberRoleResponse =
+  | { status: "success"; member: TeamMemberDetails }
+  | { status: "error"; message: string; errors?: Partial<Record<MemberRoleField, string>> };
+
 /** Name and role, set on /tasks/team. */
 export type TeamMemberInput = { name: string; title: string; active: boolean };
 export type TeamMemberField = "name" | "title";
@@ -254,6 +265,7 @@ export type TaskActivityRecord = TaskHistoryEntry & { taskId: string; taskTitle:
 export type AdminAccountResponse = { status: "success"; member: TeamMemberRecord } | { status: "error"; message: string };
 
 export type ListTeamMembersResponse = { members: TeamMemberRecord[] };
+export type ListTeamDetailsResponse = { members: TeamMemberDetails[] };
 export type ListTasksResponse = { tasks: TaskRecord[] };
 export type ListTaskActivityResponse = { activity: TaskActivityRecord[] };
 

@@ -9,6 +9,8 @@ export interface ITeamMember extends Document {
   username: string;
   /** Job title shown next to the name. */
   title: string;
+  /** What this person is responsible for, one entry per line on /tasks/roles. */
+  responsibilities: string[];
   /** Inactive members are hidden from the board and cannot be assigned new tasks. */
   active: boolean;
   /** "admin" is the built-in account everyone signs in as; it is never an assignee. */
@@ -22,6 +24,7 @@ const TeamMemberSchema = new Schema<ITeamMember>(
     name:         { type: String, required: true, trim: true, maxlength: 80 },
     username:     { type: String, required: true, trim: true, lowercase: true, maxlength: 64, unique: true },
     title:        { type: String, default: "", trim: true, maxlength: 80 },
+    responsibilities: { type: [String], default: [] },
     active:       { type: Boolean, default: true },
     role:         { type: String, enum: ["member", "admin"], default: "member" },
   },

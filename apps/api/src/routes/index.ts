@@ -25,6 +25,7 @@ import {
   taskManagerAdminAccount,
   toggleChecklistItem,
   updateTaskStatus,
+  updateMemberRole,
   updateTeamMember,
 } from "./task-manager.js";
 import {
@@ -77,6 +78,7 @@ router.get("/task-manager/members", requireAdminKey, tasks, listTeamMembers);
 router.get("/task-manager/members/all", requireAdminKey, tasks, listAllTeamMembers);
 router.post("/task-manager/members", requireAdminKey, tasks, createTeamMember);
 router.put("/task-manager/members/:id", requireAdminKey, tasks, updateTeamMember);
+router.put("/task-manager/members/:id/role", requireAdminKey, tasks, updateMemberRole);
 router.get("/task-manager/tasks", requireAdminKey, tasks, listTasks);
 router.post("/task-manager/tasks", requireAdminKey, tasks, createTask);
 router.get("/task-manager/tasks/:id", requireAdminKey, tasks, getTask);
