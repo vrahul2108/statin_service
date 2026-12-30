@@ -1,10 +1,10 @@
 "use server";
 
-import type { BoardStatus, MemberRoleField, TaskBoardResponse, TaskField, TeamMemberField } from "@statin/types";
+import type { BoardStatus, MemberRoleField, MemberRoleInput, TaskBoardResponse, TaskField, TeamMemberField } from "@statin/types";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { apiUrl } from "@/lib/api";
-import { getBoard, taskManagerHeaders } from "@/lib/tasks/api";
+import { getBoard, listAllTeam, taskManagerHeaders } from "@/lib/tasks/api";
 import { requireTaskSession, resetTaskSession } from "@/lib/tasks/auth";
 
 const ID = /^[a-f0-9]{24}$/i;
@@ -139,25 +139,64 @@ export async function setMemberActive(formData: FormData) {
   });
 }
 
-export type MemberRoleFormState = {
-  ok?: boolean;
-  message?: string;
-  errors?: Partial<Record<MemberRoleField, string>>;
-};
+const lines = (text: string) =>
+  text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*[-*•]\s+/, "").trim())
+    .filter(Boolean);
 
-/** Role and responsibilities (one per line) from /tasks/roles. */
-export async function saveMemberRole(_previous: MemberRoleFormState, formData: FormData): Promise<MemberRoleFormState> {
-  const id = String(formData.get("id") ?? "");
-  if (!ID.test(id)) return { message: "Team member not found." };
+/**
+ * Loads the member as saved right now, applies one change, and saves. Working
+ * from the latest list (not what the page shows) keeps edits other people made
+ * to the other lines in the meantime.
+ */
+async function changeMemberRole(
+  id: string,
+  change: (current: MemberRoleInput) => MemberRoleInput | { error: string },
+): Promise<{ error?: string }> {
+  if (!ID.test(id)) return { error: "Team member not found." };
+  let current: MemberRoleInput | undefined;
+  try {
+    current = (await listAllTeam(await requireTaskSession())).find((member) => member.id === id);
+  } catch (error) {
+    console.error("[tasks] Could not load the member:", error instanceof Error ? error.message : error);
+    return { error: "The server is not reachable. Try again in a moment." };
+  }
+  if (!current) return { error: "Team member not found." };
 
-  const result = await send<MemberRoleField>(`/task-manager/members/${id}/role`, "PUT", {
-    title: String(formData.get("title") ?? ""),
-    responsibilities: String(formData.get("responsibilities") ?? "")
-      .split(/\r?\n/)
-      .map((line) => line.replace(/^\s*[-*•]\s+/, "").trim())
-      .filter(Boolean),
+  const next = change({ title: current.title, responsibilities: [...current.responsibilities] });
+  if ("error" in next) return next;
+  const result = await send<MemberRoleField>(`/task-manager/members/${id}/role`, "PUT", next);
+  return result.ok ? {} : { error: result.errors?.responsibilities ?? result.errors?.title ?? result.message };
+}
+
+export async function saveMemberTitle(id: string, title: string): Promise<{ error?: string }> {
+  return changeMemberRole(id, (current) => ({ ...current, title: String(title).replace(/\s+/g, " ").trim() }));
+}
+
+/** Adds one responsibility (or several, when several lines are pasted). */
+export async function addResponsibility(id: string, text: string): Promise<{ error?: string }> {
+  const added = lines(String(text));
+  if (added.length === 0) return { error: "Type a responsibility first." };
+  return changeMemberRole(id, (current) => ({ ...current, responsibilities: [...current.responsibilities, ...added] }));
+}
+
+/** Rewrites one responsibility; `text: null` deletes it. */
+export async function editResponsibility(
+  id: string,
+  target: { index: number; text: string },
+  text: string | null,
+): Promise<{ error?: string }> {
+  const replacement = text === null ? [] : lines(String(text));
+  if (text !== null && replacement.length === 0) return { error: "Type a responsibility, or delete it." };
+  return changeMemberRole(id, (current) => {
+    const list = current.responsibilities;
+    // Someone may have added or removed lines above it since the page loaded.
+    const index = list[target.index] === target.text ? target.index : list.indexOf(target.text);
+    if (index === -1) return { error: "Someone else just changed this one. Reload the page to see the latest." };
+    list.splice(index, 1, ...replacement);
+    return current;
   });
-  return result.ok ? { ok: true } : { message: result.message, errors: result.errors };
 }
 
 // ── Live board refresh ───────────────────────────────────────────────────────

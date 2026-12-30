@@ -2,7 +2,7 @@ import type { TeamMemberDetails } from "@statin/types";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { RoleCard } from "@/components/tasks/role-card";
+import { RolesTable } from "@/components/tasks/roles-table";
 import { TasksHeader, TasksSkeleton, TasksUnavailable } from "@/components/tasks/tasks-header";
 import { listAllTeam, TaskManagerUnavailableError } from "@/lib/tasks/api";
 import { requireTaskSession } from "@/lib/tasks/auth";
@@ -40,7 +40,7 @@ async function Roles() {
       <TasksHeader title={TITLE} active="roles" />
       <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 md:py-12">
         <h2 className="text-3xl font-medium tracking-tight">{TITLE}</h2>
-        <p className="mt-2 text-sm text-mist">Who does what on the team. Use Edit to set a member&apos;s role and responsibilities.</p>
+        <p className="mt-2 text-sm text-mist">Who does what on the team. Click a role or a responsibility to change it.</p>
 
         {members.length === 0 ? (
           <div className="mt-8 rounded-3xl border border-dashed border-line bg-white px-6 py-14 text-center">
@@ -53,13 +53,7 @@ async function Roles() {
             </p>
           </div>
         ) : (
-          <ul className="mt-8 grid items-start gap-4 md:grid-cols-2">
-            {members.map((member) => (
-              <li key={member.id} className="min-w-0">
-                <RoleCard member={member} />
-              </li>
-            ))}
-          </ul>
+          <RolesTable members={members} />
         )}
       </div>
     </>
